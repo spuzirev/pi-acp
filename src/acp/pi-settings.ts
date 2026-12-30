@@ -91,24 +91,41 @@ export function getEnabledModels(cwd: string): string[] | null {
  * glob characters (`*`, `?`) — when the glob matches either form. An optional
  * `:thinking` suffix is stripped before matching, as pi does.
  *
+ * Patterns starting with `!` are **exclusions**: if any exclusion matches the
+ * model it is rejected even when an inclusion also matches. `!*:batch` hides
+ * every :batch variant regardless of which globs would otherwise catch it.
+ *
  * This intentionally implements the exact/glob subset of pi's resolver; fuzzy
  * one-shot resolution is a CLI convenience, not a list filter.
  */
 export function matchesEnabledModels(patterns: string[], provider: string, id: string): boolean {
   const full = `${provider}/${id}`.toLowerCase()
   const bare = id.toLowerCase()
+  const inclusions: string[] = []
+  const exclusions: string[] = []
   for (const raw of patterns) {
-    // Strip optional thinking suffix (provider/*:high, model:off, ...). Only
-    // treat ':' as a suffix marker when what follows is a plausible level.
-    const pattern = raw.replace(/:(off|minimal|low|medium|high|xhigh|max)$/i, '').toLowerCase()
-    if (!pattern) continue
-    if (pattern.includes('*') || pattern.includes('?')) {
-      if (globMatch(pattern, full) || globMatch(pattern, bare)) return true
-    } else if (pattern === full || pattern === bare) {
-      return true
-    }
+    if (raw.startsWith('!')) exclusions.push(raw)
+    else inclusions.push(raw)
+  }
+  // Exclusions checked first: any exclusion match vetoes the model.
+  for (const raw of exclusions) {
+    if (patternMatches(raw.slice(1), full, bare)) return false
+  }
+  // Then inclusions: any match admits the model.
+  for (const raw of inclusions) {
+    if (patternMatches(raw, full, bare)) return true
   }
   return false
+}
+
+/** Try a single pattern (without ! prefix) against both full and bare forms. */
+function patternMatches(raw: string, full: string, bare: string): boolean {
+  const pattern = raw.replace(/:(off|minimal|low|medium|high|xhigh|max)$/i, '').toLowerCase()
+  if (!pattern) return false
+  if (pattern.includes('*') || pattern.includes('?')) {
+    return globMatch(pattern, full) || globMatch(pattern, bare)
+  }
+  return pattern === full || pattern === bare
 }
 
 /** Translate a simple `*`/`?` glob into a RegExp (case-insensitive match). */

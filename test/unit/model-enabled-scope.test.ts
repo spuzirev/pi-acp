@@ -120,3 +120,25 @@ test('matchesEnabledModels mirrors pi matching rules', () => {
   assert.equal(matchesEnabledModels(p, 'openrouter', 'google/gemini-3-pro'), false)
   assert.equal(matchesEnabledModels(p, 'OpenRouter', 'DeepSeek/DeepSeek-Chat'), true) // case-insensitive
 })
+
+test('! exclusion pattern vetoes an inclusion match', () => {
+  assert.equal(matchesEnabledModels(['openrouter/*', '!*:batch'], 'openrouter', 'anthropic/claude-sonnet-5.6'), true)
+  assert.equal(
+    matchesEnabledModels(['openrouter/*', '!*:batch'], 'openrouter', 'anthropic/claude-sonnet-5.6:batch'),
+    false
+  )
+})
+
+test('! exclusion glob works against the bare id', () => {
+  assert.equal(matchesEnabledModels(['*kimi*', '!*:batch'], 'openrouter', 'moonshotai/kimi-k3'), true)
+  assert.equal(matchesEnabledModels(['*kimi*', '!*:batch'], 'openrouter', 'moonshotai/kimi-k3:batch'), false)
+})
+
+test('no patterns matches nothing', () => {
+  assert.equal(matchesEnabledModels([], 'openrouter', 'any/model'), false)
+})
+
+test('only exclusions matches nothing unless excluded', () => {
+  assert.equal(matchesEnabledModels(['!*:batch'], 'openrouter', 'any/model'), false)
+  assert.equal(matchesEnabledModels(['!*:batch'], 'openrouter', 'any/model:batch'), false)
+})
