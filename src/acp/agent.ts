@@ -1590,12 +1590,31 @@ function buildConfigOptions(state: {
   return configOptions
 }
 
+// Short display aliases for provider prefixes, configurable via
+// PI_ACP_PROVIDER_ALIASES='{"openrouter":"OR"}'. Narrow client pickers
+// truncate the end of the label, so a long provider prefix hides the part
+// of the name that actually distinguishes models. Read lazily so tests can
+// set it per case; parsing failures fall back to full provider names.
+function displayProvider(provider: string): string {
+  const raw = process.env.PI_ACP_PROVIDER_ALIASES
+  if (!raw) return provider
+  try {
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return provider
+    const alias = (parsed as Record<string, unknown>)[provider]
+    return typeof alias === 'string' && alias.trim() ? alias.trim() : provider
+  } catch {
+    return provider
+  }
+}
+
 // Clients may reject a model whose display name is blank or equal to its id
 // (JetBrains IDEs drop the whole selector in that case), so always derive a distinct one.
 function advertisedModel(provider: string, id: string, name: string, short: boolean): AdvertisedModel {
   const modelId = `${provider}/${id}`
-  const label = short && name !== id ? name : `${provider}/${name}`
-  return { modelId, name: label === modelId ? `${id} (${provider})` : label, description: modelId }
+  const dp = displayProvider(provider)
+  const label = short && name !== id ? name : `${dp}/${name}`
+  return { modelId, name: label === modelId ? `${id} (${dp})` : label, description: modelId }
 }
 
 async function getModelState(

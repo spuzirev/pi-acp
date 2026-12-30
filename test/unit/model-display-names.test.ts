@@ -149,3 +149,38 @@ test('current model is always among the advertised models', async () => {
   )
   assert.ok(options.every(o => o.name !== o.value))
 })
+
+test('PI_ACP_PROVIDER_ALIASES shortens provider prefixes in display names', async () => {
+  const prev = process.env.PI_ACP_PROVIDER_ALIASES
+  process.env.PI_ACP_PROVIDER_ALIASES = JSON.stringify({ openrouter: 'OR' })
+  try {
+    const model = { provider: 'openrouter', id: 'deepseek/deepseek-chat', name: 'DeepSeek V3' }
+    const other = { provider: 'omlx', id: 'qwen', name: 'Qwen' }
+    const { options } = await advertisedModels([model, other], model)
+    const names = options.map(o => o.name)
+    assert.ok(names.includes('OR/DeepSeek V3'), `expected alias prefix, got ${JSON.stringify(names)}`)
+    // Unaliased providers keep their full name.
+    assert.ok(names.includes('omlx/Qwen'), `expected full prefix, got ${JSON.stringify(names)}`)
+    // Values still use the real provider id.
+    assert.ok(options.every(o => o.value.startsWith('openrouter/') || o.value.startsWith('omlx/')))
+  } finally {
+    if (prev === undefined) delete process.env.PI_ACP_PROVIDER_ALIASES
+    else process.env.PI_ACP_PROVIDER_ALIASES = prev
+  }
+})
+
+test('PI_ACP_PROVIDER_ALIASES ignores malformed JSON and non-string values', async () => {
+  const prev = process.env.PI_ACP_PROVIDER_ALIASES
+  process.env.PI_ACP_PROVIDER_ALIASES = '{not json'
+  try {
+    // Two providers force the provider prefix into the label; malformed
+    // alias config must leave the full provider name untouched.
+    const a = { provider: 'openrouter', id: 'a', name: 'A' }
+    const b = { provider: 'omlx', id: 'b', name: 'B' }
+    const { options } = await advertisedModels([a, b], a)
+    assert.ok(options.map(o => o.name).includes('openrouter/A'))
+  } finally {
+    if (prev === undefined) delete process.env.PI_ACP_PROVIDER_ALIASES
+    else process.env.PI_ACP_PROVIDER_ALIASES = prev
+  }
+})
