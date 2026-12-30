@@ -84,23 +84,30 @@ test('single provider shortens only unique names that differ from the full ID', 
 })
 
 test('the same model from different providers keeps the provider in its name', async () => {
-  const name = 'Claude Sonnet 5.5'
-  const anthropic = { provider: 'anthropic', id: 'claude-sonnet-5-5', name }
-  const openrouter = { provider: 'openrouter', id: 'anthropic/claude-sonnet-5.5', name }
-  const expected = ['anthropic/Claude Sonnet 5.5', 'openrouter/Claude Sonnet 5.5']
+  const prev = process.env.PI_ACP_PROVIDER_ALIASES
+  delete process.env.PI_ACP_PROVIDER_ALIASES
+  try {
+    const name = 'Claude Sonnet 5.5'
+    const anthropic = { provider: 'anthropic', id: 'claude-sonnet-5-5', name }
+    const openrouter = { provider: 'openrouter', id: 'anthropic/claude-sonnet-5.5', name }
+    const expected = ['anthropic/Claude Sonnet 5.5', 'openrouter/Claude Sonnet 5.5']
 
-  const listed = await advertisedModels([anthropic, openrouter], anthropic)
-  assert.deepEqual(
-    listed.options.map(o => o.name),
-    expected
-  )
+    const listed = await advertisedModels([anthropic, openrouter], anthropic)
+    assert.deepEqual(
+      listed.options.map(o => o.name),
+      expected
+    )
 
-  // The current model counts even when pi doesn't list it.
-  const unlisted = await advertisedModels([anthropic], openrouter)
-  assert.deepEqual(
-    unlisted.options.map(o => o.name),
-    expected
-  )
+    // The current model counts even when pi doesn't list it.
+    const unlisted = await advertisedModels([anthropic], openrouter)
+    assert.deepEqual(
+      unlisted.options.map(o => o.name),
+      expected
+    )
+  } finally {
+    if (prev === undefined) delete process.env.PI_ACP_PROVIDER_ALIASES
+    else process.env.PI_ACP_PROVIDER_ALIASES = prev
+  }
 })
 
 // Some ACP clients (JetBrains IDEs) reject the whole model selector when any item's
@@ -183,4 +190,20 @@ test('PI_ACP_PROVIDER_ALIASES ignores malformed JSON and non-string values', asy
     if (prev === undefined) delete process.env.PI_ACP_PROVIDER_ALIASES
     else process.env.PI_ACP_PROVIDER_ALIASES = prev
   }
+})
+
+test('model cost is appended to the hover description', async () => {
+  const withCost = {
+    provider: 'openrouter',
+    id: 'deepseek/deepseek-chat',
+    name: 'DeepSeek V3',
+    cost: { input: 0.2574, output: 1.0287, cacheRead: 0, cacheWrite: 0 }
+  }
+  const free = { provider: 'omlx', id: 'qwen', name: 'Qwen', cost: { input: 0, output: 0 } }
+  const noCost = { provider: 'x', id: 'y', name: 'Y' }
+  const { options } = await advertisedModels([withCost, free, noCost], withCost)
+  const byId = Object.fromEntries(options.map(o => [o.value, o.description]))
+  assert.equal(byId['openrouter/deepseek/deepseek-chat'], 'openrouter/deepseek/deepseek-chat · $0.26/$1.03 per Mtok')
+  assert.equal(byId['omlx/qwen'], 'omlx/qwen · $0/$0 per Mtok')
+  assert.equal(byId['x/y'], 'x/y')
 })

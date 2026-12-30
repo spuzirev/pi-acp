@@ -1610,11 +1610,34 @@ function displayProvider(provider: string): string {
 
 // Clients may reject a model whose display name is blank or equal to its id
 // (JetBrains IDEs drop the whole selector in that case), so always derive a distinct one.
-function advertisedModel(provider: string, id: string, name: string, short: boolean): AdvertisedModel {
+function advertisedModel(
+  provider: string,
+  id: string,
+  name: string,
+  short: boolean,
+  cost?: string | null
+): AdvertisedModel {
   const modelId = `${provider}/${id}`
   const dp = displayProvider(provider)
   const label = short && name !== id ? name : `${dp}/${name}`
-  return { modelId, name: label === modelId ? `${id} (${dp})` : label, description: modelId }
+  return {
+    modelId,
+    name: label === modelId ? `${id} (${dp})` : label,
+    description: cost ? `${modelId} · ${cost}` : modelId
+  }
+}
+
+/** Format pi's per-model cost as a compact "in/out per Mtok" hover hint.
+ * Values are USD per million tokens; zero-cost (local) models show as "$0".
+ * Returns null when pi reports no usable pricing. */
+function formatModelCost(cost: unknown): string | null {
+  if (!cost || typeof cost !== 'object') return null
+  const c = cost as { input?: unknown; output?: unknown }
+  const inp = typeof c.input === 'number' && Number.isFinite(c.input) ? c.input : null
+  const out = typeof c.output === 'number' && Number.isFinite(c.output) ? c.output : null
+  if (inp === null || out === null) return null
+  const fmt = (v: number) => (v === 0 ? '0' : v < 0.01 ? v.toExponential(1) : v.toFixed(2).replace(/\.?0+$/, ''))
+  return `$${fmt(inp)}/$${fmt(out)} per Mtok`
 }
 
 async function getModelState(
@@ -1625,11 +1648,11 @@ async function getModelState(
   availableModels: AdvertisedModel[]
   currentModelId: string
 } | null> {
-  const candidates: { provider: string; id: string; name: string }[] = []
+  const candidates: { provider: string; id: string; name: string; cost?: string | null }[] = []
   const nameCounts = new Map<string, number>()
-  function addModel(provider: string, id: string, rawName: unknown) {
+  function addModel(provider: string, id: string, rawName: unknown, rawCost?: unknown) {
     const name = String(rawName ?? '').trim() || id
-    candidates.push({ provider, id, name })
+    candidates.push({ provider, id, name, cost: formatModelCost(rawCost) })
     nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1)
   }
 
@@ -1653,7 +1676,7 @@ async function getModelState(
     const provider = String(m?.provider ?? '').trim()
     const id = String(m?.id ?? '').trim()
     if (provider && id && (!enabledPatterns || matchesEnabledModels(enabledPatterns, provider, id))) {
-      addModel(provider, id, m?.name)
+      addModel(provider, id, m?.name, m?.cost)
     }
   }
 
@@ -1677,7 +1700,7 @@ async function getModelState(
     if (provider && id) {
       currentModelId = `${provider}/${id}`
       if (!candidates.some(m => `${m.provider}/${m.id}` === currentModelId)) {
-        addModel(provider, id, model.name)
+        addModel(provider, id, model.name, model.cost)
       }
     }
   }
@@ -1685,8 +1708,8 @@ async function getModelState(
   if (!candidates.length) return null
 
   const singleProvider = candidates.every(m => m.provider === candidates[0].provider)
-  const availableModels = candidates.map(({ provider, id, name }) =>
-    advertisedModel(provider, id, name, singleProvider && nameCounts.get(name) === 1)
+  const availableModels = candidates.map(({ provider, id, name, cost }) =>
+    advertisedModel(provider, id, name, singleProvider && nameCounts.get(name) === 1, cost)
   )
 
   // Fallback if current model is unknown: use first in list.
